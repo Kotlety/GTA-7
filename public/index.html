@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>GTA 7 - Classroom Multiplayer</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: #111; color: white; overflow: hidden; user-select: none; }
+        canvas { display: block; }
+        #startScreen {
+            position: fixed; inset: 0;
+            background: radial-gradient(circle at center, #2c3e50 0%, #000 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100;
+        }
+        #startScreen h1 { font-size: 72px; color: #f1c40f; text-shadow: 4px 4px 0 #e74c3c; margin-bottom: 10px; }
+        #startScreen p { color: #bdc3c7; margin-bottom: 30px; font-size: 18px; }
+        .login-box {
+            background: rgba(255,255,255,0.08); padding: 30px; border-radius: 12px;
+            border: 2px solid #f1c40f; display: flex; flex-direction: column; gap: 15px; width: 320px;
+        }
+        input { padding: 12px; font-size: 16px; border-radius: 6px; border: none; outline: none; text-align: center; }
+        button {
+            padding: 14px; font-size: 18px; font-weight: bold; background: #2ecc71; color: #111;
+            border: none; border-radius: 6px; cursor: pointer;
+        }
+        button:hover { background: #27ae60; }
+        #hud { display: none; }
+        .panel {
+            position: fixed; background: rgba(15, 15, 20, 0.85);
+            border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 12px 16px;
+        }
+        #topLeft { top: 15px; left: 15px; }
+        .money { color: #2ecc71; font-size: 26px; font-weight: 800; }
+        .wanted { color: #f1c40f; font-size: 22px; letter-spacing: 2px; margin-top: 4px; }
+        #missionBox { margin-top: 8px; font-size: 13px; color: #ecf0f1; max-width: 280px; }
+        #topRight { top: 15px; right: 15px; width: 220px; }
+        #topRight h3 { font-size: 14px; color: #f1c40f; margin-bottom: 6px; border-bottom: 1px solid #444; padding-bottom: 4px; }
+        #leaderboard { font-size: 13px; list-style: none; }
+        #leaderboard li { display: flex; justify-content: space-between; margin-bottom: 3px; }
+        #eventBanner {
+            position: fixed; top: 15px; left: 50%; transform: translateX(-50%);
+            background: rgba(231, 76, 60, 0.9); padding: 8px 20px; border-radius: 20px;
+            font-weight: bold; font-size: 14px; display: none;
+        }
+        #bottomLeft { bottom: 15px; left: 15px; }
+        #minimap { border: 2px solid #f1c40f; border-radius: 6px; background: #222; }
+        #bottomRight { bottom: 15px; right: 15px; font-size: 12px; color: #bdc3c7; }
+        #escMenu {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+            display: none; align-items: center; justify-content: center; z-index: 50;
+        }
+        .menu-card {
+            background: #1e272e; border: 2px solid #f1c40f; border-radius: 12px;
+            padding: 25px; width: 450px; max-width: 90%;
+        }
+        .menu-card h2 { color: #f1c40f; margin-bottom: 15px; }
+        .car-item {
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(255,255,255,0.05); padding: 10px; margin-bottom: 8px; border-radius: 6px;
+        }
+        .car-item button { padding: 6px 12px; font-size: 14px; }
+        .music-section { margin-top: 20px; padding-top: 15px; border-top: 1px solid #444; }
+    </style>
+</head>
+<body>
+
+<div id="startScreen">
+    <h1>GTA 7</h1>
+    <p>EDYCJA SZKOLNA MULTIPLAYER</p>
+    <div class="login-box">
+        <input type="text" id="nickInput" placeholder="Wpisz swój nick..." maxlength="15">
+        <button onclick="startGame()">GRAJ</button>
+    </div>
+</div>
+
+<div id="hud">
+    <div id="topLeft" class="panel">
+        <div class="money">$<span id="uiMoney">200</span></div>
+        <div class="wanted" id="uiWanted">☆☆☆☆☆</div>
+        <div id="missionBox">Cel: Eksploruj miasto i zarabiaj kasę!</div>
+    </div>
+    <div id="eventBanner"></div>
+    <div id="topRight" class="panel">
+        <h3>🏆 TOP BOGACZE KLASY</h3>
+        <ul id="leaderboard"></ul>
+    </div>
+    <div id="bottomLeft" class="panel" style="padding: 6px;">
+        <canvas id="minimap" width="160" height="160"></canvas>
+    </div>
+    <div id="bottomRight" class="panel">
+        <b>WASD</b> - Ruch / Jazda | <b>SHIFT</b> - Sprint | <b>E</b> - Auto | <b>ESC</b> - Garaż i Muzyka
+    </div>
+</div>
+
+<div id="escMenu">
+    <div class="menu-card">
+        <h2>🚗 GARAŻ (KUP AUTO)</h2>
+        <div id="carShopList"></div>
+        <div class="music-section">
+            <h2>🎵 RADIO GTA 7</h2>
+            <button onclick="toggleMusic()" id="musicBtn" style="background:#3498db; color:white; width:100%; margin-bottom:10px;">
+                Włącz / Wycisz Radio Synth-GTA
+            </button>
+            <label style="font-size: 13px; color: #bdc3c7; display:block; margin-bottom:5px;">
+                Wgraj własny plik MP3 z komputera:
+            </label>
+            <input type="file" id="customAudioFile" accept="audio/*" style="width:100%; font-size:12px; background:#2f3640; color:white;">
+        </div>
+        <button onclick="toggleEscMenu()" style="background:#e74c3c; color:white; width:100%; margin-top:20px;">WRÓĆ DO GRY (ESC)</button>
+    </div>
+</div>
+
+<audio id="customAudioPlayer" loop></audio>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const socket = io();
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const miniCanvas = document.getElementById('minimap');
+const miniCtx = miniCanvas.getContext('2d');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let myId = null, worldSize = 3000, buildings = [], shops = [], carModels = [];
+let gameState = { players: {}, cars: [], police: [], shops: [] };
+const keys = { w: false, a: false, s: false, d: false, shift: false };
+
+let audioCtx = null, musicPlaying = false, beatInterval = null;
+const customAudio = document.getElementById('customAudioPlayer');
+
+document.getElementById('customAudioFile').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (file) {
+        if (beatInterval) clearInterval(beatInterval);
+        customAudio.src = URL.createObjectURL(file);
+        customAudio.play();
+        musicPlaying = true;
+        document.getElementById('musicBtn').innerText = "Wycisz Radio (Gra własny plik)";
+    }
+});
+
+function toggleMusic() {
+    if (!customAudio.paused) {
+        customAudio.pause(); musicPlaying = false;
+        document.getElementById('musicBtn').innerText = "Włącz Radio"; return;
+    }
+    if (musicPlaying) {
+        clearInterval(beatInterval); musicPlaying = false;
+        document.getElementById('musicBtn').innerText = "Włącz Radio Synth-GTA";
+    } else {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        musicPlaying = true;
+        document.getElementById('musicBtn').innerText = "Wycisz Radio Synth-GTA";
+        const notes = [110, 110, 130.81, 146.83, 110, 164.81, 146.83, 130.81];
+        let step = 0;
+        beatInterval = setInterval(() => {
+            if (!musicPlaying) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(notes[step % notes.length], audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+            step++;
+        }, 280);
+    }
+}
+
+function startGame() {
+    const nick = document.getElementById('nickInput').value || 'Uczeń_' + Math.floor(Math.random()*99);
+    document.getElementById('startScreen').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    socket.emit('join', nick);
+    toggleMusic();
+}
+
+socket.on('init', (data) => {
+    myId = data.id; worldSize = data.worldSize; buildings = data.buildings;
+    shops = data.shops; carModels = data.carModels;
+    const shopDiv = document.getElementById('carShopList');
+    shopDiv.innerHTML = '';
+    carModels.forEach((m, idx) => {
+        shopDiv.innerHTML += `<div class="car-item"><span><b>${m.name}</b></span><button onclick="buyCar(${idx})">$${m.price}</button></div>`;
+    });
+});
+
+function buyCar(idx) { socket.emit('buyCar', idx); toggleEscMenu(); }
+
+socket.on('eventMsg', (msg) => {
+    const banner = document.getElementById('eventBanner');
+    banner.innerText = msg; banner.style.display = 'block';
+    setTimeout(() => banner.style.display = 'none', 4500);
+});
+
+socket.on('state', (state) => { gameState = state; updateHUD(); });
+
+function updateHUD() {
+    const me = gameState.players[myId];
+    if (!me) return;
+    document.getElementById('uiMoney').innerText = me.money;
+    document.getElementById('missionBox').innerText = me.mission;
+    let stars = '';
+    for (let i = 0; i < 5; i++) stars += i < me.wanted ? '★' : '☆';
+    document.getElementById('uiWanted').innerText = stars;
+    const sorted = Object.values(gameState.players).sort((a, b) => b.money - a.money).slice(0, 8);
+    document.getElementById('leaderboard').innerHTML = sorted.map((p, i) => `<li><span>${i+1}. ${p.nick}</span><b>$${p.money}</b></li>`).join('');
+}
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = true;
+if (e.code === 'KeyE') socket.emit('toggleCar');
+if (e.code === 'Escape') toggleEscMenu();
+});
+window.addEventListener('keyup', (e) => {
+if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = false;
+});
+function toggleEscMenu() {
+const menu = document.getElementById('escMenu');
+menu.style.display = menu.style.display === 'flex' ? 'none' : 'flex';
+}
+setInterval(() => { if (myId) socket.emit('input', keys); }, 1000 / 30);
+function draw() {
+ctx.fillStyle = '#2d3436';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+const me = gameState.players[myId];
+if (!me) { requestAnimationFrame(draw); return; }
+ctx.save();
+ctx.translate(canvas.width / 2 - me.x, canvas.height / 2 - me.y);
+ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 12;
+ctx.strokeRect(0, 0, worldSize, worldSize);
+ctx.strokeStyle = '#636e72'; ctx.lineWidth = 3; ctx.setLineDash([20, 20]);
+for (let i = 200; i < worldSize; i += 500) {
+ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, worldSize); ctx.stroke();
+ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(worldSize, i); ctx.stroke();
+}
+ctx.setLineDash([]);
+ctx.fillStyle = '#27ae60'; ctx.fillRect(1300, 1300, 300, 300);
+ctx.fillStyle = '#2ecc71'; ctx.beginPath(); ctx.arc(1450, 1450, 80, 0, Math.PI * 2); ctx.fill();
+for (let s of gameState.shops) {
+ctx.fillStyle = s.cooldown > 0 ? '#7f8c8d' : '#9b59b6';
+ctx.fillRect(s.x, s.y, s.w, s.h);
+ctx.strokeStyle = '#f1c40f'; ctx.lineWidth = 3; ctx.strokeRect(s.x, s.y, s.w, s.h);
+ctx.fillStyle = 'white'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+ctx.fillText(s.name, s.x + s.w / 2, s.y + s.h / 2 - 5);
+ctx.fillStyle = s.cooldown > 0 ? '#e74c3c' : '#2ecc71';
+ctx.fillText(s.cooldown > 0 ? 'ZAMKNIĘTE' : NAPAD: $${s.reward}, s.x + s.w / 2, s.y + s.h / 2 + 15);
+}
+for (let b of buildings) {
+ctx.fillStyle = '#95a5a6'; ctx.fillRect(b.x - 20, b.y - 20, b.w + 40, b.h + 40);
+ctx.fillStyle = '#34495e'; ctx.fillRect(b.x, b.y, b.w, b.h);
+ctx.fillStyle = '#2c3e50'; ctx.fillRect(b.x + 15, b.y + 15, b.w - 30, b.h - 30);
+}
+for (let car of gameState.cars) drawCar(car.x, car.y, car.w, car.h, car.angle, car.color, false);
+for (let cop of gameState.police) drawCar(cop.x, cop.y, cop.w, cop.h, cop.angle, '#1e272e', true);
+for (let id in gameState.players) {
+const p = gameState.players[id];
+if (!p.inCar) {
+ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+ctx.fillStyle = id === myId ? '#f1c40f' : '#e67e22';
+ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.fill();
+ctx.fillStyle = '#111'; ctx.fillRect(6, -5, 4, 10);
+ctx.restore();
+}
+ctx.fillStyle = 'white'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+ctx.fillText(p.nick, p.x, p.y - 24);
+}
+ctx.restore();
+drawMinimap();
+requestAnimationFrame(draw);
+}
+function drawCar(x, y, w, h, angle, color, isPolice) {
+ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, w, h);
+ctx.fillStyle = '#111'; ctx.fillRect(4, -h / 2 + 3, 9, h - 6);
+if (isPolice) {
+ctx.fillStyle = Math.floor(Date.now() / 150) % 2 === 0 ? '#e74c3c' : '#3498db';
+ctx.fillRect(-4, -7, 8, 14);
+}
+ctx.restore();
+}
+function drawMinimap() {
+miniCtx.fillStyle = '#1e272e'; miniCtx.fillRect(0, 0, 160, 160);
+const scale = 160 / worldSize;
+miniCtx.fillStyle = '#9b59b6';
+for (let s of gameState.shops) miniCtx.fillRect(s.x * scale, s.y * scale, 6, 6);
+miniCtx.fillStyle = '#3498db';
+for (let c of gameState.police) miniCtx.fillRect(c.x * scale - 2, c.y * scale - 2, 4, 4);
+for (let id in gameState.players) {
+const p = gameState.players[id];
+miniCtx.fillStyle = id === myId ? '#f1c40f' : '#e74c3c';
+miniCtx.beginPath(); miniCtx.arc(p.x * scale, p.y * scale, 3, 0, Math.PI * 2); miniCtx.fill();
+}
+}
+draw();
