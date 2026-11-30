@@ -10,17 +10,17 @@ const io = new Server(server);
 app.use(express.static(path.join(__dirname, 'public')));
 
 const WORLD_SIZE = 3000;
-const players = {};
-const cars = [];
-const police = [];
-const shops = [
+const players = new Map();
+const cars = new Array();
+const police = new Array();
+const shops = Array.of(
     { id: 1, name: "Zabka Express", x: 750, y: 750, w: 120, h: 120, cooldown: 0, reward: 500 },
     { id: 2, name: "Jubiler Zloty Zab", x: 2250, y: 750, w: 140, h: 140, cooldown: 0, reward: 1500 },
     { id: 3, name: "Bank Szkolny", x: 1500, y: 2250, w: 180, h: 140, cooldown: 0, reward: 3000 },
     { id: 4, name: "Lombard u Janusza", x: 750, y: 2250, w: 120, h: 120, cooldown: 0, reward: 800 }
-];
+);
 
-const buildings = [];
+const buildings = new Array();
 for (let x = 300; x < WORLD_SIZE - 300; x += 500) {
     for (let y = 300; y < WORLD_SIZE - 300; y += 500) {
         if (x === 1300 && y === 1300) continue;
@@ -28,13 +28,13 @@ for (let x = 300; x < WORLD_SIZE - 300; x += 500) {
     }
 }
 
-const carModels = [
+const carModels = Array.of(
     { name: "Passat 1.9 TDI", color: "#3498db", maxSpeed: 8, w: 46, h: 24, price: 1000 },
     { name: "BMW E36", color: "#2c3e50", maxSpeed: 10, w: 46, h: 24, price: 2500 },
     { name: "Maluch 126p", color: "#e67e22", maxSpeed: 6.5, w: 36, h: 20, price: 500 },
     { name: "Lambo Szefa", color: "#f1c40f", maxSpeed: 13, w: 48, h: 24, price: 6000 },
     { name: "Tico Turbo", color: "#e74c3c", maxSpeed: 7.5, w: 38, h: 20, price: 800 }
-];
+);
 
 for (let i = 0; i < 25; i++) {
     const model = carModels.at(i % carModels.length);
@@ -72,17 +72,17 @@ function checkCollision(x, y, r) {
 io.on('connection', (socket) => {
     socket.on('join', (nick) => {
         const cleanNick = String(nick || 'Gracz').substring(0, 15);
-        players[socket.id] = {
+        players.set(socket.id, {
             id: socket.id, nick: cleanNick,
             x: 1450 + Math.random() * 100, y: 1450 + Math.random() * 100,
             angle: 0, money: 200, wanted: 0, inCar: null,
             mission: "Okradnij sklep (podejdz pod drzwi) lub kup auto (ESC)!"
-        };
+        });
         socket.emit('init', { id: socket.id, worldSize: WORLD_SIZE, buildings, shops, carModels });
     });
 
     socket.on('input', (keys) => {
-        const p = players[socket.id];
+        const p = players.get(socket.id);
         if (!p) return;
 
         if (!p.inCar) {
@@ -115,7 +115,7 @@ io.on('connection', (socket) => {
     });
 
     socket.on('toggleCar', () => {
-        const p = players[socket.id];
+        const p = players.get(socket.id);
         if (!p) return;
 
         if (p.inCar) {
@@ -139,7 +139,7 @@ io.on('connection', (socket) => {
     });
 
     socket.on('buyCar', (modelIndex) => {
-        const p = players[socket.id];
+        const p = players.get(socket.id);
         const model = carModels.at(modelIndex);
         if (!p || !model || p.money < model.price) return;
 
@@ -162,12 +162,12 @@ io.on('connection', (socket) => {
     });
 
     socket.on('disconnect', () => {
-        const p = players[socket.id];
+        const p = players.get(socket.id);
         if (p && p.inCar) {
             const car = cars.find(c => c.id === p.inCar);
             if (car) car.driver = null;
         }
-        delete players[socket.id];
+        players.delete(socket.id);
     });
 });
 
@@ -183,16 +183,16 @@ setInterval(() => {
                 car.speed *= -0.4;
             }
         }
-        if (car.driver && players[car.driver]) {
-            players[car.driver].x = car.x;
-            players[car.driver].y = car.y;
+        if (car.driver && players.has(car.driver)) {
+            const drv = players.get(car.driver);
+            drv.x = car.x;
+            drv.y = car.y;
         }
     }
 
     for (let shop of shops) {
         if (shop.cooldown > 0) shop.cooldown--;
-        for (let id in players) {
-            const p = players[id];
+        for (let p of players.values()) {
             if (!p.inCar && shop.cooldown === 0) {
                 const dist = Math.hypot(p.x - (shop.x + shop.w / 2), p.y - (shop.y + shop.h / 2));
                 if (dist < 90) {
@@ -210,8 +210,7 @@ setInterval(() => {
         let target = null;
         let minDist = 900;
 
-        for (let id in players) {
-            const p = players[id];
+        for (let p of players.values()) {
             if (p.wanted > 0) {
                 const d = Math.hypot(p.x - cop.x, p.y - cop.y);
                 if (d < minDist) { minDist = d; target = p; }
@@ -242,8 +241,7 @@ setInterval(() => {
         }
     }
 
-    for (let id in players) {
-        const p = players[id];
+    for (let p of players.values()) {
         if (p.wanted > 0 && Math.random() < 0.015) {
             const nearCop = police.some(c => Math.hypot(c.x - p.x, c.y - p.y) < 600);
             if (!nearCop) {
@@ -253,7 +251,12 @@ setInterval(() => {
         }
     }
 
-    io.emit('state', { players, cars, police, shops });
+    io.emit('state', {
+        players: Object.fromEntries(players),
+        cars,
+        police,
+        shops
+    });
 }, 1000 / 30);
 
 const PORT = process.env.PORT || 3000;
