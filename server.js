@@ -14,8 +14,8 @@ const players = {};
 const cars = [];
 const police = [];
 const shops = [
-    { id: 1, name: "Żabka Express", x: 750, y: 750, w: 120, h: 120, cooldown: 0, reward: 500 },
-    { id: 2, name: "Jubiler Złoty Ząb", x: 2250, y: 750, w: 140, h: 140, cooldown: 0, reward: 1500 },
+    { id: 1, name: "Zabka Express", x: 750, y: 750, w: 120, h: 120, cooldown: 0, reward: 500 },
+    { id: 2, name: "Jubiler Zloty Zab", x: 2250, y: 750, w: 140, h: 140, cooldown: 0, reward: 1500 },
     { id: 3, name: "Bank Szkolny", x: 1500, y: 2250, w: 180, h: 140, cooldown: 0, reward: 3000 },
     { id: 4, name: "Lombard u Janusza", x: 750, y: 2250, w: 120, h: 120, cooldown: 0, reward: 800 }
 ];
@@ -23,7 +23,7 @@ const shops = [
 const buildings = [];
 for (let x = 300; x < WORLD_SIZE - 300; x += 500) {
     for (let y = 300; y < WORLD_SIZE - 300; y += 500) {
-        if ((x === 1300 && y === 1300)) continue;
+        if (x === 1300 && y === 1300) continue;
         buildings.push({ x, y, w: 300, h: 300 });
     }
 }
@@ -37,11 +37,20 @@ const carModels = [
 ];
 
 for (let i = 0; i < 25; i++) {
-    const model = carModels[i % carModels.length];
+    const model = carModels.at(i % carModels.length);
     cars.push({
-        id: 'car_' + i, ...model,
-        x: 200 + (i % 5) * 500, y: 200 + Math.floor(i / 5) * 500,
-        angle: 0, speed: 0, driver: null
+        id: 'car_' + i,
+        name: model.name,
+        color: model.color,
+        maxSpeed: model.maxSpeed,
+        w: model.w,
+        h: model.h,
+        price: model.price,
+        x: 200 + (i % 5) * 500,
+        y: 200 + Math.floor(i / 5) * 500,
+        angle: 0,
+        speed: 0,
+        driver: null
     });
 }
 
@@ -62,12 +71,12 @@ function checkCollision(x, y, r) {
 
 io.on('connection', (socket) => {
     socket.on('join', (nick) => {
-        const cleanNick = (nick || 'Gracz').substring(0, 15).replace(/[<>]/g, '');
+        const cleanNick = String(nick || 'Gracz').substring(0, 15);
         players[socket.id] = {
             id: socket.id, nick: cleanNick,
             x: 1450 + Math.random() * 100, y: 1450 + Math.random() * 100,
             angle: 0, money: 200, wanted: 0, inCar: null,
-            mission: "Okradnij sklep (podejdź pod drzwi) lub kup auto (ESC)!"
+            mission: "Okradnij sklep (podejdz pod drzwi) lub kup auto (ESC)!"
         };
         socket.emit('init', { id: socket.id, worldSize: WORLD_SIZE, buildings, shops, carModels });
     });
@@ -122,7 +131,7 @@ io.on('connection', (socket) => {
                 if (!car.driver && Math.hypot(p.x - car.x, p.y - car.y) < 55) {
                     car.driver = p.id;
                     p.inCar = car.id;
-                    p.mission = `Prowadzisz: ${car.name}. Uważaj na Szkieły!`;
+                    p.mission = "Prowadzisz: " + car.name;
                     break;
                 }
             }
@@ -131,15 +140,25 @@ io.on('connection', (socket) => {
 
     socket.on('buyCar', (modelIndex) => {
         const p = players[socket.id];
-        const model = carModels[modelIndex];
+        const model = carModels.at(modelIndex);
         if (!p || !model || p.money < model.price) return;
 
         p.money -= model.price;
         cars.push({
-            id: 'car_' + Date.now() + Math.random(), ...model,
-            x: p.x + 40, y: p.y, angle: 0, speed: 0, driver: null
+            id: 'car_' + Date.now() + Math.random(),
+            name: model.name,
+            color: model.color,
+            maxSpeed: model.maxSpeed,
+            w: model.w,
+            h: model.h,
+            price: model.price,
+            x: p.x + 40,
+            y: p.y,
+            angle: 0,
+            speed: 0,
+            driver: null
         });
-        p.mission = `Kupiono ${model.name}! Wciśnij E, aby wsiąść.`;
+        p.mission = "Kupiono " + model.name + "! Wcisnij E, aby wsiasc.";
     });
 
     socket.on('disconnect', () => {
@@ -180,8 +199,8 @@ setInterval(() => {
                     shop.cooldown = 600;
                     p.money += shop.reward;
                     p.wanted = Math.min(5, p.wanted + 2);
-                    p.mission = `NAPAD UDANY! +$${shop.reward} z ${shop.name}! Uciekaj!`;
-                    io.emit('eventMsg', `🚨 ${p.nick} obrabował ${shop.name} (+$${shop.reward})!`);
+                    p.mission = "NAPAD UDANY! +$" + shop.reward + " z " + shop.name;
+                    io.emit('eventMsg', p.nick + " obrabowal " + shop.name + " (+$" + shop.reward + ")!");
                 }
             }
         }
@@ -206,8 +225,8 @@ setInterval(() => {
                 target.money = Math.max(0, target.money - 250);
                 target.wanted = 0; target.inCar = null;
                 target.x = 1500; target.y = 1500;
-                target.mission = "ZŁAPANY PRZEZ SZKIEŁY! Mandat -$250 i respawn w parku.";
-                io.emit('eventMsg', `🚓 Szkieły złapały gracza ${target.nick}!`);
+                target.mission = "ZLAPANY PRZEZ SZKIELY! Mandat -$250.";
+                io.emit('eventMsg', "Szkiely zlapaly gracza " + target.nick + "!");
             }
         } else {
             cop.speed = 3;
@@ -229,7 +248,7 @@ setInterval(() => {
             const nearCop = police.some(c => Math.hypot(c.x - p.x, c.y - p.y) < 600);
             if (!nearCop) {
                 p.wanted--;
-                if (p.wanted === 0) p.mission = "Zgubiłeś ogon! Jesteś czysty.";
+                if (p.wanted === 0) p.mission = "Zgubiles ogon!";
             }
         }
     }
@@ -238,4 +257,4 @@ setInterval(() => {
 }, 1000 / 30);
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Serwer GTA 7 działa na porcie ${PORT}`));
+server.listen(PORT, () => console.log("Serwer GTA 7 dziala na porcie " + PORT));
