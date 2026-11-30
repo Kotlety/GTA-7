@@ -70,7 +70,7 @@
     <p>EDYCJA SZKOLNA MULTIPLAYER</p>
     <div class="login-box">
         <input type="text" id="nickInput" placeholder="Wpisz swój nick..." maxlength="15">
-        <button onclick="startGame()">GRAJ</button>
+        <button id="playBtn">GRAJ</button>
     </div>
 </div>
 
@@ -132,7 +132,7 @@ let audioCtx = null, musicPlaying = false, beatInterval = null;
 const customAudio = document.getElementById('customAudioPlayer');
 
 document.getElementById('customAudioFile').addEventListener('change', function(e) {
-    const file = e.target.files[0];
+    const file = e.target.files.item(0);
     if (file) {
         if (beatInterval) clearInterval(beatInterval);
         customAudio.src = URL.createObjectURL(file);
@@ -143,32 +143,35 @@ document.getElementById('customAudioFile').addEventListener('change', function(e
 });
 
 function toggleMusic() {
-    if (!customAudio.paused) {
-        customAudio.pause(); musicPlaying = false;
-        document.getElementById('musicBtn').innerText = "Włącz Radio"; return;
-    }
-    if (musicPlaying) {
-        clearInterval(beatInterval); musicPlaying = false;
-        document.getElementById('musicBtn').innerText = "Włącz Radio Synth-GTA";
-    } else {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        musicPlaying = true;
-        document.getElementById('musicBtn').innerText = "Wycisz Radio Synth-GTA";
-        const notes = [110, 110, 130.81, 146.83, 110, 164.81, 146.83, 130.81];
-        let step = 0;
-        beatInterval = setInterval(() => {
-            if (!musicPlaying) return;
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(notes[step % notes.length], audioCtx.currentTime);
-            gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
-            osc.connect(gain); gain.connect(audioCtx.destination);
-            osc.start(); osc.stop(audioCtx.currentTime + 0.25);
-            step++;
-        }, 280);
-    }
+    try {
+        if (!customAudio.paused) {
+            customAudio.pause(); musicPlaying = false;
+            document.getElementById('musicBtn').innerText = "Włącz Radio"; return;
+        }
+        if (musicPlaying) {
+            clearInterval(beatInterval); musicPlaying = false;
+            document.getElementById('musicBtn').innerText = "Włącz Radio Synth-GTA";
+        } else {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            musicPlaying = true;
+            document.getElementById('musicBtn').innerText = "Wycisz Radio Synth-GTA";
+            const notes = [110, 110, 130.81, 146.83, 110, 164.81, 146.83, 130.81];
+            let step = 0;
+            beatInterval = setInterval(() => {
+                if (!musicPlaying) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(notes[step % notes.length], audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+                step++;
+            }, 280);
+        }
+    } catch (err) { console.log(err); }
 }
 
 function startGame() {
@@ -178,6 +181,9 @@ function startGame() {
     socket.emit('join', nick);
     toggleMusic();
 }
+
+document.getElementById('playBtn').addEventListener('click', startGame);
+document.getElementById('nickInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') startGame(); });
 
 socket.on('init', (data) => {
     myId = data.id; worldSize = data.worldSize; buildings = data.buildings;
@@ -210,13 +216,13 @@ function updateHUD() {
     const sorted = Object.values(gameState.players).sort((a, b) => b.money - a.money).slice(0, 8);
     document.getElementById('leaderboard').innerHTML = sorted.map((p, i) => `<li><span>${i+1}. ${p.nick}</span><b>$${p.money}</b></li>`).join('');
 }
-
 window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
-    if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
-    if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
-    if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = true;
+if (document.activeElement.tagName === 'INPUT') return;
+if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = true;
 if (e.code === 'KeyE') socket.emit('toggleCar');
 if (e.code === 'Escape') toggleEscMenu();
 });
@@ -305,3 +311,5 @@ miniCtx.beginPath(); miniCtx.arc(p.x * scale, p.y * scale, 3, 0, Math.PI * 2); m
 }
 }
 draw();
+
+
